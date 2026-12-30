@@ -1,0 +1,53 @@
+{
+  "_comment": "This is a draft example, never published. Replace all fields with verified content. Use category IDs from content/categories.json. For a new article serial/id are assigned by upsert.py; do not edit stable URLs.",
+  "category": "how-to-tech-skills",
+  "post": {
+    "serial": null,
+    "id": null,
+    "slug": "example-draft",
+    "status": "draft",
+    "date": "2027-01-01",
+    "title": "Replace this example title",
+    "summary": "A concise preview that clearly says what the reader will learn from this article.",
+    "image": null,
+    "image_alt": "",
+    "image_credit": "",
+    "sections": [
+      {
+        "heading": "Overview",
+        "blocks": [
+          {
+            "type": "paragraph",
+            "text": "Replace the example with your original, fact-checked explanation."
+          }
+        ]
+      },
+      {
+        "heading": "Practical example and next steps",
+        "blocks": [
+          {
+            "type": "steps",
+            "items": [
+              "Replace with step one.",
+              "Replace with step two."
+            ]
+          },
+          {
+            "type": "code",
+            "language": "text",
+            "text": "Optional example code."
+          }
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "label": "Replace with verified primary reference",
+        "url": "https://example.com/"
+      }
+    ],
+    "tags": [
+      "example"
+    ]
+  }
+}
