@@ -1,0 +1,7 @@
+{
+  "_comment": "Append entries in serial order. This file accepts at most 100 entries. At serial 101 create the next numbered volume. Follow docs/EDITORIAL.md.",
+  "version": 1,
+  "category": "knowledge-nuggets",
+  "volume": 1,
+  "posts": []
+}

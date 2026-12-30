@@ -1,0 +1,34 @@
+name: Editorial source guard
+on:
+  pull_request:
+    branches: [master, main]
+    types: [opened, synchronize, reopened, ready_for_review]
+permissions:
+  contents: read
+jobs:
+  editorial:
+    name: Editorial source guard
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout trusted base
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Validate content-only editorial changes
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        run: |
+          if [[ "$HEAD_REF" != editorial/* ]]; then
+            echo "Developer PR: separate code review and normal build required."
+            exit 0
+          fi
+          [[ "$PR_NUMBER" =~ ^[0-9]+$ ]] && [[ "$HEAD_SHA" =~ ^[a-f0-9]{40}$ ]]
+          git fetch --no-tags origin "refs/pull/$PR_NUMBER/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
+          python scripts/editorial_guard.py "$HEAD_SHA"
+          python scripts/build.py --validate-only
+          python scripts/build.py --out dist
