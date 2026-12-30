@@ -1,0 +1,44 @@
+[
+  {
+    "id": "ai-in-practice",
+    "name": "AI in Practice",
+    "day": "Sunday",
+    "description": "Practical AI, retrieval-augmented generation and workflows for real work."
+  },
+  {
+    "id": "secure-web",
+    "name": "Secure Web",
+    "day": "Monday",
+    "description": "Protect digital systems with sound security practices."
+  },
+  {
+    "id": "how-to-tech-skills",
+    "name": "How-To & Tech Skills",
+    "day": "Tuesday",
+    "description": "Detailed tutorials, visual explanations and real-world examples."
+  },
+  {
+    "id": "trending-software",
+    "name": "Trending Software",
+    "day": "Wednesday",
+    "description": "Explore relevant tools, software releases and useful developments."
+  },
+  {
+    "id": "knowledge-nuggets",
+    "name": "Knowledge Nuggets",
+    "day": "Thursday",
+    "description": "Clear explanations of useful concepts in technology."
+  },
+  {
+    "id": "gfx-creative-tech",
+    "name": "GFX & Creative Technology",
+    "day": "Friday",
+    "description": "Design, creative tooling and the technology behind visual systems."
+  },
+  {
+    "id": "tech-roundup",
+    "name": "Tech Roundup",
+    "day": "Saturday",
+    "description": "Verified technology news, meaningful shifts and what matters next."
+  }
+]
