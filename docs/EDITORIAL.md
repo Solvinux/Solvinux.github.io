@@ -30,6 +30,20 @@ Sunday **AI in Practice**; Monday **Secure Web**; Tuesday **How-To & Tech Skills
 5. Use branch `editorial/<short-topic>`; commit only the relevant `content/insights/*.json` and new approved `content/images/*`. Open a PR for review. **Do not edit** CSS, site templates, scripts, workflow, manifest, categories, config, or generated output. No direct push to master.
 6. After approval, change status to published in that reviewed PR if not already approved for release. CI validates the branch and master build deploys Pages. Verify the live article URL and feed before logging a publication.
 
+## Optional YouTube video
+
+Leave `video` absent or null for text-only articles. For a relevant, approved public YouTube video, set the following object using its actual 11-character video ID (not a URL, playlist, timestamp, iframe or HTML) and descriptive text:
+
+```json
+"video": {
+  "youtube_id": "REPLACE_ID_",
+  "title": "Descriptive video title",
+  "caption": "Explain why this video helps the reader with this topic."
+}
+```
+
+The ID above is deliberately a placeholder; replace it with the actual approved video ID. Verify the public video plays, the publisher permits embedding, content is relevant, and access and rights are appropriate before editorial approval. The full article renders a click-to-load privacy-enhanced YouTube player; no third-party player request or autoplay occurs before interaction. A direct YouTube link remains accessible if scripts or embedding are unavailable. Article cards and RSS remain unchanged. Do not upload video files or use remote thumbnails. No video should be added to any existing article without a separately-approved editorial update.
+
 ## Updating existing posts
 
 Preserve ID, serial, slug and original date. Update inaccurate content in place with reviewed PR; include explanation of corrections in PR description. If withdrawal is needed, use status `draft` with approval, keeping the stable record. Do not delete source entries, article assets or archive volumes.

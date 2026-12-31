@@ -6,7 +6,8 @@ import tempfile
 import unittest
 from pathlib import Path
 import shutil
-from build import ROOT, registry, build, dump, load, validate_post, url
+import subprocess
+from build import ROOT, registry, build, dump, load, validate_post, url, article, config
 from upsert import upsert
 class TestArchive(unittest.TestCase):
     def setUp(self):
@@ -68,6 +69,54 @@ class TestArchive(unittest.TestCase):
     def test_bad_order_rejected(self):
         self.vol(1,[self.post(2),self.post(1)])
         with self.assertRaisesRegex(ValueError,"expected serial"):registry(self.root)
+    def test_optional_video_and_no_video_identity(self):
+        p=self.post(1); p["category"]=self.cat
+        names={self.cat:"AI in Practice"};cfg=config(self.root)
+        baseline=article(cfg,p,names)
+        p["video"]=None
+        self.assertEqual(article(cfg,p,names),baseline)
+        self.assertNotIn("video.js",baseline)
+        p["video"]={"youtube_id":"aB3_-9cDeF0","title":"<unsafe> video title","caption":"An illustrative synthetic fixture."}
+        p.pop("category")
+        self.vol(1,[p,self.post(2)])
+        out=Path(self.tmp.name)/"dist";build(self.root,out)
+        a=next((out/"insights"/self.cat).glob("*article-test-1/index.html")).read_text()
+        b=next((out/"insights"/self.cat).glob("*article-test-2/index.html")).read_text()
+        self.assertIn("data-youtube-id=\"aB3_-9cDeF0\"",a)
+        self.assertIn("/assets/video.js",a)
+        self.assertIn("https://www.youtube.com/watch?v=aB3_-9cDeF0",a)
+        self.assertIn("&lt;unsafe&gt; video title",a)
+        self.assertNotIn("<unsafe>",a)
+        self.assertNotIn("<iframe",a)
+        self.assertNotIn("youtube-nocookie",a)
+        self.assertNotIn("video.js",b)
+        self.assertNotIn("youtube.com",b)
+        self.assertNotIn("aB3_-9cDeF0",(out/"feed.xml").read_text())
+        self.assertNotIn("video.js",(out/"insights/index.html").read_text())
+    def test_video_rejects_bad_input(self):
+        for val in ("https://youtu.be/aB3_-9cDeF0","javascript:alert(1)","aB3_-9cDeF0?","aB3_-9cDeF0\n","abcdefghij","abcdefghijkl",123,None):
+            p=self.post(1);p["video"]={"youtube_id":val,"title":"Valid title","caption":"Valid description"}
+            with self.subTest(val=val):
+                with self.assertRaises(ValueError):validate_post(p,self.cat,1,self.root)
+        for obj in ({"youtube_id":"aB3_-9cDeF0","title":"Valid title","caption":"Valid description","iframe":"evil"}, {"youtube_id":"aB3_-9cDeF0","title":"", "caption":"Valid description"}, {"youtube_id":"aB3_-9cDeF0","title":"Valid title"}):
+            p=self.post(1);p["video"]=obj
+            with self.assertRaises(ValueError):validate_post(p,self.cat,1,self.root)
+    def test_video_player_click_contract_and_responsive_rules(self):
+        css=(ROOT/"site/assets/styles.css").read_text()
+        self.assertIn("aspect-ratio:16/9",css); self.assertIn(".article-video iframe{display:block;width:100%;height:100%",css)
+        js=(ROOT/"site/assets/video.js").read_text()
+        self.assertNotIn("autoplay",js)
+        if not shutil.which("node"): self.skipTest("Node unavailable for DOM contract test")
+        fixture="""
+const vm=require("node:vm"), assert=require("node:assert/strict");
+let clicks, creates=0; const player={focus(){this.focused=true}};
+const button={hidden:true,addEventListener(name,fn,opts){assert.equal(name,"click");assert.equal(opts.once,true);clicks=fn}};
+const frame={dataset:{youtubeId:"aB3_-9cDeF0",videoTitle:"Synthetic video title"},querySelector(){return button},classList:{add(value){assert.equal(value,"video-active")}},replaceChildren(p){assert.equal(p,player)}};
+vm.runInNewContext(process.argv[1],{document:{querySelectorAll(){return[frame]},createElement(tag){assert.equal(tag,"iframe");creates++;return player}}});
+assert.equal(creates,0);assert.equal(button.hidden,false);clicks();assert.equal(creates,1);
+assert.equal(player.src,"https://www.youtube-nocookie.com/embed/aB3_-9cDeF0");assert.equal(player.title,"Synthetic video title");assert.equal(player.focused,true);
+"""
+        subprocess.run(["node","-e",fixture,js],check=True)
     def test_output_never_overwrites(self):
         out=Path(self.tmp.name)/"existing";out.mkdir();(out/"keep").write_text("unchanged")
         with self.assertRaisesRegex(ValueError,"already exists"):build(self.root,out)

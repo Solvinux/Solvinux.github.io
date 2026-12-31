@@ -20,6 +20,7 @@ VERSION = 1
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 IMAGE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._/-]*\.(?:png|jpe?g|webp|avif|gif)\Z",re.I)
 ARTICLE_KEYS = {"serial","id","slug","status","date","title","summary","image","image_alt","image_credit","sections","sources","tags"}
+YOUTUBE_ID = re.compile(r"[A-Za-z0-9_-]{11}\Z")
 BLOCK_KEYS = {"type","text","items","language"}
 def load(path):
     def no_dup(items):
@@ -48,7 +49,13 @@ def date(value):
     return dt.date.fromisoformat(value)
 def validate_post(p, category, serial, root):
     loc=f"{category} #{serial}"
-    expect(isinstance(p,dict) and set(p)==ARTICLE_KEYS, f"{loc}: invalid fields; use docs/post-template.json")
+    expect(isinstance(p,dict) and ARTICLE_KEYS <= set(p) <= ARTICLE_KEYS | {"video"}, f"{loc}: invalid fields; use docs/post-template.json")
+    video=p.get("video")
+    if video is not None:
+        expect(isinstance(video,dict) and set(video)=={"youtube_id","title","caption"}, f"{loc}: video requires youtube_id, title and caption only")
+        expect(isinstance(video["youtube_id"],str) and YOUTUBE_ID.fullmatch(video["youtube_id"]), f"{loc}: video requires an exact 11-character YouTube ID, not a URL")
+        string(video["title"],loc+" video title",5,150)
+        string(video["caption"],loc+" video caption",5,500)
     expect(type(p["serial"]) is int and p["serial"]==serial,f"{loc}: expected serial {serial}")
     expect(p["id"]==f"{category}-{serial:06d}",f"{loc}: invalid immutable id")
     expect(isinstance(p["slug"],str) and SLUG.fullmatch(p["slug"]) and len(p["slug"])<=100,f"{loc}: invalid slug")
@@ -151,8 +158,8 @@ def links(cfg):
     return "".join(f'<a href="{esc(cfg[key])}" rel="noopener noreferrer">{label}</a>' for key,label in (("linkedin","LinkedIn"),("facebook","Facebook"),("x","X"),("telegram","Telegram")) if cfg.get(key))
 def footer(cfg):
     return f"""<footer class="footer"><div class="wrap footer-grid"><div>© {esc(cfg['company'])} · Technology. Design. Better systems.</div><div class="footerlinks">{links(cfg)}<a href="/feed.xml">RSS</a><a href="/contact/">Contact</a></div></div></footer>"""
-def layout(cfg,title,desc,path,body,og_image=None,article_date=None,archive=False):
-    return head(cfg,title,desc,path,og_image,article_date)+f"<body>{nav(cfg)}<main id='main'>{body}</main>{footer(cfg)}"+('<script src="/assets/archive.js" defer></script>' if archive else '')+"</body></html>"
+def layout(cfg,title,desc,path,body,og_image=None,article_date=None,archive=False,video=False):
+    return head(cfg,title,desc,path,og_image,article_date)+f"<body>{nav(cfg)}<main id='main'>{body}</main>{footer(cfg)}"+('<script src="/assets/archive.js" defer></script>' if archive else '')+('<script src="/assets/video.js" defer></script>' if video else '')+"</body></html>"
 def card(p,categories):
     image=f'<img src="{esc(img_url(p))}" alt="{esc(p["image_alt"])}" loading="lazy" decoding="async">' if p["image"] else ""
     return f"""<article class="post-card{' no-image' if not p['image'] else ''}" data-post-id="{esc(p['id'])}">
@@ -190,13 +197,17 @@ def render_block(b):
     if kind=="code":return '<pre><code>'+esc(b["text"])+'</code></pre>'
     tag="ol" if kind=="steps" else "ul"
     return f"<{tag}>"+"".join(f"<li>{esc(i)}</li>" for i in b["items"])+f"</{tag}>"
+def render_video(video):
+    if not video: return ""
+    ident=esc(video["youtube_id"]);title=esc(video["title"]);caption=esc(video["caption"])
+    return f"""<section class="article-video" aria-labelledby="related-video-title"><h2 id="related-video-title">Related video</h2><div class="video-frame" data-youtube-id="{ident}" data-video-title="{title}"><button type="button" class="button video-load" hidden>Load YouTube video</button><p class="video-privacy">The YouTube player loads only when you choose to load it.</p></div><p><strong>{title}</strong> — {caption}</p><p><a href="https://www.youtube.com/watch?v={ident}" rel="noopener noreferrer">Watch on YouTube ↗</a></p></section>"""
 def article(cfg,p,categories):
     date_fmt=date_readable(p)
     figure=f'<figure><img src="{esc(img_url(p))}" alt="{esc(p["image_alt"])}" decoding="async"><figcaption>{esc(p["image_credit"])}</figcaption></figure>' if p["image"] else ""
     sections="".join("<section><h2>"+esc(s["heading"])+"</h2>"+"".join(render_block(b) for b in s["blocks"])+"</section>" for s in p["sections"])
     sources='<section><h2>Further reading &amp; references</h2><ul>'+"".join(f'<li><a href="{esc(s["url"])}" rel="noopener noreferrer">{esc(s["label"])} ↗</a></li>' for s in p["sources"])+"</ul></section>" if p["sources"] else ""
-    body=f"""<article class="article"><a class="back" href="{category_url(p['category'])}">← {esc(categories[p['category']])}</a><div class="post-meta"><span>{esc(categories[p['category']])}</span><span><time datetime="{esc(p['date'])}">{date_fmt}</time></span></div><h1>{esc(p['title'])}</h1><p class="deck">{esc(p['summary'])}</p>{figure}<div class="article-body">{sections}{sources}</div><aside class="article-cta"><h3>Need a solution for your business?</h3><p>Talk to Solvinux about your own requirements.</p><a class="button" href="/contact/">Contact us ↗</a></aside></article>"""
-    return layout(cfg,p["title"],p["summary"],url(p),body,img_url(p),p["date"])
+    body=f"""<article class="article"><a class="back" href="{category_url(p['category'])}">← {esc(categories[p['category']])}</a><div class="post-meta"><span>{esc(categories[p['category']])}</span><span><time datetime="{esc(p['date'])}">{date_fmt}</time></span></div><h1>{esc(p['title'])}</h1><p class="deck">{esc(p['summary'])}</p>{figure}<div class="article-body">{sections}{render_video(p.get("video"))}{sources}</div><aside class="article-cta"><h3>Need a solution for your business?</h3><p>Talk to Solvinux about your own requirements.</p><a class="button" href="/contact/">Contact us ↗</a></aside></article>"""
+    return layout(cfg,p["title"],p["summary"],url(p),body,img_url(p),p["date"],video=bool(p.get("video")))
 def preview(p,names):
     return {"id":p["id"],"serial":p["serial"],"category":names[p["category"]],"title":p["title"],"summary":p["summary"],"date":date_readable(p),"image":img_url(p),"alt":p["image_alt"],"url":url(p)}
 def static_archive(cfg,categories,all_posts,names,out,category=None):
