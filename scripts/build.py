@@ -21,15 +21,6 @@ SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 IMAGE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._/-]*\.(?:png|jpe?g|webp|avif|gif)\Z",re.I)
 ARTICLE_KEYS = {"serial","id","slug","status","date","title","summary","image","image_alt","image_credit","sections","sources","tags"}
 PUBLICATION_KEYS = {"published_at","website_published_at","social_publications"}
-PLATFORM_HOSTS = {
-    "Facebook": ("facebook.com","fb.watch"), "Instagram": ("instagram.com",),
-    "LinkedIn": ("linkedin.com",), "X": ("x.com","twitter.com"),
-    "YouTube": ("youtube.com","youtu.be"), "TikTok": ("tiktok.com",),
-    "Threads": ("threads.net","threads.com"), "Pinterest": ("pinterest.com","pin.it"),
-    "Reddit": ("reddit.com","redd.it"), "Telegram": ("t.me",),
-    "Tumblr": ("tumblr.com",), "Bluesky": ("bsky.app",), "Substack": ("substack.com",),
-}
-STAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T(?:[01][0-9]|2[0-3]):[0-5][0-9](?::[0-5][0-9](?:\.[0-9]{1,6})?)?(?:Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])\Z")
 YOUTUBE_ID = re.compile(r"[A-Za-z0-9_-]{11}\Z")
 BLOCK_KEYS = {"type","text","items","language"}
 def load(path):
@@ -57,40 +48,113 @@ def safe_url(value):
 def date(value):
     expect(isinstance(value,str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}",value),f"Invalid date {value}")
     return dt.date.fromisoformat(value)
-def timestamp(value,loc,published=False):
+ACTUAL_TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)\Z")
+SOCIAL_PLATFORMS = {
+    "facebook": ("Facebook", {"facebook.com", "www.facebook.com", "m.facebook.com", "fb.com"}),
+    "instagram": ("Instagram", {"instagram.com", "www.instagram.com"}),
+    "linkedin": ("LinkedIn", {"linkedin.com", "www.linkedin.com"}),
+    "youtube": ("YouTube", {"youtube.com", "www.youtube.com", "youtu.be"}),
+    "tiktok": ("TikTok", {"tiktok.com", "www.tiktok.com"}),
+    "x": ("X", {"x.com", "www.x.com", "twitter.com", "www.twitter.com"}),
+    "threads": ("Threads", {"threads.net", "www.threads.net", "threads.com", "www.threads.com"}),
+    "reddit": ("Reddit", {"reddit.com", "www.reddit.com", "old.reddit.com"}),
+    "pinterest": ("Pinterest", {"pinterest.com", "www.pinterest.com"}),
+    "tumblr": ("Tumblr", {"tumblr.com", "www.tumblr.com"}),
+    "bluesky": ("Bluesky", {"bsky.app"}),
+    "telegram": ("Telegram", {"t.me"}),
+    "substack": ("Substack", {"substack.com", "www.substack.com"}),
+}
+
+def reference_url(value):
+    if not isinstance(value,str) or len(value)>500 or any(c.isspace() or ord(c)<32 or c=="\\" for c in value):
+        raise ValueError("unsafe social URL")
+    u=urlsplit(value)
+    if (u.scheme!="https" or not u.hostname or u.username or u.password or u.fragment or u.port not in (None,443)
+            or not re.fullmatch(r"[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+",u.hostname)):
+        raise ValueError("unsafe social URL")
+    return value
+
+def timestamp(value,loc):
     if value is None: return None
-    expect(isinstance(value,str) and STAMP.fullmatch(value) and not value.endswith("-00:00"), f"{loc}: timestamp requires ISO 8601 with an explicit known timezone")
-    stamp=dt.datetime.fromisoformat(value.replace("Z","+00:00"))
-    expect(not published or stamp<=dt.datetime.now(dt.timezone.utc), f"{loc}: actual publication timestamp cannot be in the future")
-    return stamp
+    expect(isinstance(value,str) and ACTUAL_TIMESTAMP.fullmatch(value) and not value.endswith("-00:00") and not re.search(r"[+-]14:(?!00)\d{2}$",value),f"{loc}: timestamp requires whole-second ISO 8601 with an explicit known timezone")
+    try: return dt.datetime.fromisoformat(value.replace("Z","+00:00"))
+    except (ValueError,OverflowError) as e: raise ValueError(f"{loc}: invalid timestamp") from e
 
-def platform_name(name):
-    return next((p for p in PLATFORM_HOSTS if isinstance(name,str) and p.casefold()==name.casefold()),None)
+def actual_time(value):
+    stamp=timestamp(value,"publication")
+    return stamp.astimezone(dt.timezone.utc) if stamp else None
 
-def public_permalink(value,platform):
-    if not isinstance(value,str) or len(value)>2048 or any(c.isspace() or ord(c)<32 or c=="\\" for c in value): return False
-    try:
-        p=urlsplit(value); host=p.hostname
-        if p.scheme!="https" or not host or p.username or p.password or p.port not in (None,443): return False
-        if not any(host==d or host.endswith("."+d) for d in PLATFORM_HOSTS[platform]): return False
-        if not p.path.strip("/") or p.fragment: return False
-        if any(part.lower() in ("private","messages","login","oauth","invite") for part in p.path.split("/")): return False
-        return not any(k.lower() in ("token","access_token","key","auth","password","signature","secret","code","session") for k,_ in parse_qsl(p.query))
-    except ValueError: return False
+def public_social_key(platform, value):
+    if not isinstance(platform, str) or platform not in SOCIAL_PLATFORMS:
+        raise ValueError("unknown social platform")
+    reference_url(value)
+    u = urlsplit(value)
+    host = u.hostname
+    allowed = SOCIAL_PLATFORMS[platform][1]
+    if host not in allowed and not (platform in {"tumblr", "substack"} and re.fullmatch(r"[a-z0-9-]+\."+platform+r"\.com", host)):
+        raise ValueError("social URL must match its named public platform")
+    # Canonical public-post paths only, without tracking, invite or secret parameters.
+    p = u.path.rstrip("/")
+    patterns = {
+        "facebook": r"/(?:[A-Za-z0-9._-]+/(?:posts|videos|reel)/[A-Za-z0-9_-]+|reel/[0-9]+|permalink\.php|story\.php)",
+        "instagram": r"/(?:p|reel|tv)/[A-Za-z0-9_-]+",
+        "linkedin": r"/(?:posts/[A-Za-z0-9_-]+|feed/update/urn:li:(?:activity|share|ugcPost):[0-9]+|pulse/[A-Za-z0-9_-]+)",
+        "youtube": r"/(?:watch|shorts/[A-Za-z0-9_-]{11}|live/[A-Za-z0-9_-]{11}|[A-Za-z0-9_-]{11})",
+        "tiktok": r"/@[A-Za-z0-9._-]+/video/[0-9]+",
+        "x": r"/[A-Za-z0-9_]+/status/[0-9]+",
+        "threads": r"/@[A-Za-z0-9._-]+/post/[A-Za-z0-9_-]+",
+        "reddit": r"/r/[A-Za-z0-9_]+/comments/[A-Za-z0-9]+(?:/[A-Za-z0-9_-]+)?",
+        "pinterest": r"/pin/[0-9]+",
+        "tumblr": r"/(?:[A-Za-z0-9_-]+/)?post/[0-9]+(?:/[A-Za-z0-9_-]+)?|/[A-Za-z0-9_-]+/[0-9]+(?:/[A-Za-z0-9_-]+)?",
+        "bluesky": r"/profile/[A-Za-z0-9.:-]+/post/[A-Za-z0-9]+",
+        "telegram": r"/(?:s/)?[A-Za-z0-9_]+/[0-9]+",
+        "substack": r"/p/[A-Za-z0-9_-]+",
+    }
+    if not re.fullmatch(patterns[platform], p):
+        raise ValueError("social URL must be a canonical public post permalink")
+    query = parse_qsl(u.query, keep_blank_values=True)
+    if platform == "youtube" and p == "/watch" and host != "youtu.be":
+        if len(query) != 1 or query[0][0] != "v" or not YOUTUBE_ID.fullmatch(query[0][1]):
+            raise ValueError("YouTube watch URL requires only its public video ID")
+        return platform, query[0][1]
+    if platform == "youtube":
+        if (host == "youtu.be" and not re.fullmatch(r"/[A-Za-z0-9_-]{11}", p)) or (host != "youtu.be" and not re.fullmatch(r"/(?:shorts|live)/[A-Za-z0-9_-]{11}", p)):
+            raise ValueError("invalid YouTube public video permalink")
+        if query:
+            raise ValueError("social URL must not contain tracking or secret parameters")
+        return platform, p.rsplit("/", 1)[-1]
+    if platform == "facebook" and p in {"/permalink.php", "/story.php"}:
+        if len(query) != 2 or {k for k, _ in query} != {"id", "story_fbid"} or not all(re.fullmatch(r"[A-Za-z0-9_-]+", v) for _, v in query):
+            raise ValueError("Facebook public permalink requires only id and story_fbid")
+        return platform, tuple(sorted(query))
+    if query:
+        raise ValueError("social URL must not contain tracking or secret parameters")
+    if platform in {"tumblr", "substack"}:
+        return platform, host.removeprefix("www."), p
+    return platform, p.removeprefix("/s/") if platform == "telegram" else p
 
-def validate_publications(p,loc):
-    pub=p["status"]=="published"
-    for key in ("published_at","website_published_at"): timestamp(p.get(key),loc+" "+key,pub)
-    socials=p.get("social_publications",[])
-    expect(isinstance(socials,list) and len(socials)<=30,f"{loc}: invalid social publications")
-    seen=set()
-    for item in socials:
-        expect(isinstance(item,dict) and set(item)=={"platform","url","published_at"},f"{loc}: invalid social publication")
-        platform=platform_name(item["platform"])
-        expect(platform and public_permalink(item["url"],platform),f"{loc}: social publication requires a safe public platform permalink")
-        expect(item["url"] not in seen,f"{loc}: duplicate social publication URL")
-        seen.add(item["url"])
-        timestamp(item["published_at"],loc+" "+platform,pub)
+def validate_publications(it, now):
+    for field in ("published_at", "website_published_at"):
+        stamp = actual_time(it.get(field))
+        if stamp is not None and stamp > now:
+            raise ValueError(f"{field}: actual publication cannot be in the future")
+    rows = it.get("social_publications", [])
+    if not isinstance(rows, list) or len(rows) > 20:
+        raise ValueError("social_publications must be an array of at most 20 public permalinks")
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {"platform", "url", "published_at"}:
+            raise ValueError("social publication requires platform, url and published_at")
+        key = public_social_key(row["platform"], row["url"])
+        if key in seen:
+            raise ValueError("duplicate social publication URL")
+        seen.add(key)
+        stamp = actual_time(row["published_at"])
+        if stamp is not None and stamp > now:
+            raise ValueError("social publication cannot be in the future")
+
+def display_time(stamp):
+    return stamp.strftime("%d %b %Y, %H:%M UTC")
 
 def validate_post(p, category, serial, root):
     loc=f"{category} #{serial}"
@@ -106,7 +170,7 @@ def validate_post(p, category, serial, root):
     expect(isinstance(p["slug"],str) and SLUG.fullmatch(p["slug"]) and len(p["slug"])<=100,f"{loc}: invalid slug")
     expect(p["status"] in ("draft","published"),f"{loc}: invalid status")
     date(p["date"])
-    validate_publications(p,loc)
+    validate_publications(p,dt.datetime.now(dt.timezone.utc))
     string(p["title"],loc+" title",5,120); string(p["summary"],loc+" summary",35,250)
     expect(isinstance(p["tags"],list) and len(p["tags"])<=8 and len(p["tags"])==len(set(p["tags"])),f"{loc}: invalid tags")
     for tag in p["tags"]: string(tag,loc+" tag",1,45)
@@ -192,8 +256,8 @@ def publication_history(p):
         rows.append(f'<li>Website publication · <time datetime="{esc(value)}">{stamp_readable(value)}</time></li>')
     for item in p.get("social_publications",[]):
         value=item["published_at"]
-        when=f'<time datetime="{esc(value)}">{stamp_readable(value)}</time>' if value else "Time unverified"
-        rows.append(f'<li><a href="{esc(item["url"])}" rel="noopener noreferrer">{esc(platform_name(item["platform"]))} ↗</a> · {when}</li>')
+        when=f'<time datetime="{esc(value)}">{stamp_readable(value)}</time>' if value else "Time not verified"
+        rows.append(f'<li><a href="{esc(item["url"])}" rel="noopener noreferrer">{esc(SOCIAL_PLATFORMS[item["platform"]][0])} ↗</a> · {when}</li>')
     return '<section><h2>Publication history</h2><ul>'+"".join(rows)+"</ul></section>" if rows else ""
 def head(cfg,title,description,path,og_image=None,article_date=None):
     canonical=cfg["site_url"]+path
