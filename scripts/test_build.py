@@ -14,6 +14,12 @@ class TestArchive(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory()
         self.root=Path(self.tmp.name)/"src";self.root.mkdir()
         for d in ("content","site"):shutil.copytree(ROOT/d,self.root/d)
+        # Tests use isolated synthetic content; never count real editorials or archive volumes.
+        for volume in (self.root/"content/insights").glob("*.json"):
+            payload=load(volume)
+            if payload["volume"]==1:
+                payload["posts"]=[];dump(volume,payload)
+            else:volume.unlink()
         self.cat="ai-in-practice"
         self.first=self.root/"content/insights"/(self.cat+"-1.json")
     def tearDown(self):self.tmp.cleanup()
@@ -105,7 +111,7 @@ class TestArchive(unittest.TestCase):
         css=(ROOT/"site/assets/styles.css").read_text()
         self.assertIn("aspect-ratio:16/9",css); self.assertIn(".article-video iframe{display:block;width:100%;height:100%",css)
         js=(ROOT/"site/assets/video.js").read_text()
-        self.assertNotIn("autoplay",js)
+        self.assertIn("?autoplay=1&playsinline=1",js)
         if not shutil.which("node"): self.skipTest("Node unavailable for DOM contract test")
         fixture="""
 const vm=require("node:vm"), assert=require("node:assert/strict");
@@ -114,7 +120,7 @@ const button={hidden:true,addEventListener(name,fn,opts){assert.equal(name,"clic
 const frame={dataset:{youtubeId:"aB3_-9cDeF0",videoTitle:"Synthetic video title"},querySelector(){return button},classList:{add(value){assert.equal(value,"video-active")}},replaceChildren(p){assert.equal(p,player)}};
 vm.runInNewContext(process.argv[1],{document:{querySelectorAll(){return[frame]},createElement(tag){assert.equal(tag,"iframe");creates++;return player}}});
 assert.equal(creates,0);assert.equal(button.hidden,false);clicks();assert.equal(creates,1);
-assert.equal(player.src,"https://www.youtube-nocookie.com/embed/aB3_-9cDeF0");assert.equal(player.title,"Synthetic video title");assert.equal(player.focused,true);
+assert.equal(player.src,"https://www.youtube-nocookie.com/embed/aB3_-9cDeF0?autoplay=1&playsinline=1");assert.match(player.allow,/autoplay/);assert.equal(player.title,"Synthetic video title");assert.equal(player.focused,true);
 """
         subprocess.run(["node","-e",fixture,js],check=True)
     def test_output_never_overwrites(self):
