@@ -10,7 +10,7 @@ import shutil
 import sys
 from email.utils import format_datetime
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qsl
 import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +20,7 @@ VERSION = 1
 SLUG = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 IMAGE = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._/-]*\.(?:png|jpe?g|webp|avif|gif)\Z",re.I)
 ARTICLE_KEYS = {"serial","id","slug","status","date","title","summary","image","image_alt","image_credit","sections","sources","tags"}
+PUBLICATION_KEYS = {"published_at","website_published_at","social_publications"}
 YOUTUBE_ID = re.compile(r"[A-Za-z0-9_-]{11}\Z")
 BLOCK_KEYS = {"type","text","items","language"}
 def load(path):
@@ -47,9 +48,117 @@ def safe_url(value):
 def date(value):
     expect(isinstance(value,str) and re.fullmatch(r"\d{4}-\d{2}-\d{2}",value),f"Invalid date {value}")
     return dt.date.fromisoformat(value)
+ACTUAL_TIMESTAMP = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:Z|[+-](?:0\d|1[0-4]):[0-5]\d)\Z")
+SOCIAL_PLATFORMS = {
+    "facebook": ("Facebook", {"facebook.com", "www.facebook.com", "m.facebook.com", "fb.com"}),
+    "instagram": ("Instagram", {"instagram.com", "www.instagram.com"}),
+    "linkedin": ("LinkedIn", {"linkedin.com", "www.linkedin.com"}),
+    "youtube": ("YouTube", {"youtube.com", "www.youtube.com", "youtu.be"}),
+    "tiktok": ("TikTok", {"tiktok.com", "www.tiktok.com"}),
+    "x": ("X", {"x.com", "www.x.com", "twitter.com", "www.twitter.com"}),
+    "threads": ("Threads", {"threads.net", "www.threads.net", "threads.com", "www.threads.com"}),
+    "reddit": ("Reddit", {"reddit.com", "www.reddit.com", "old.reddit.com"}),
+    "pinterest": ("Pinterest", {"pinterest.com", "www.pinterest.com"}),
+    "tumblr": ("Tumblr", {"tumblr.com", "www.tumblr.com"}),
+    "bluesky": ("Bluesky", {"bsky.app"}),
+    "telegram": ("Telegram", {"t.me"}),
+    "substack": ("Substack", {"substack.com", "www.substack.com"}),
+}
+
+def reference_url(value):
+    if not isinstance(value,str) or len(value)>500 or any(c.isspace() or ord(c)<32 or c=="\\" for c in value):
+        raise ValueError("unsafe social URL")
+    u=urlsplit(value)
+    if (u.scheme!="https" or not u.hostname or u.username or u.password or u.fragment or u.port not in (None,443)
+            or not re.fullmatch(r"[a-zA-Z0-9-]+(?:\.[a-zA-Z0-9-]+)+",u.hostname)):
+        raise ValueError("unsafe social URL")
+    return value
+
+def timestamp(value,loc):
+    if value is None: return None
+    expect(isinstance(value,str) and ACTUAL_TIMESTAMP.fullmatch(value) and not value.endswith("-00:00") and not re.search(r"[+-]14:(?!00)\d{2}$",value),f"{loc}: timestamp requires whole-second ISO 8601 with an explicit known timezone")
+    try: return dt.datetime.fromisoformat(value.replace("Z","+00:00"))
+    except (ValueError,OverflowError) as e: raise ValueError(f"{loc}: invalid timestamp") from e
+
+def actual_time(value):
+    stamp=timestamp(value,"publication")
+    return stamp.astimezone(dt.timezone.utc) if stamp else None
+
+def public_social_key(platform, value):
+    if not isinstance(platform, str) or platform not in SOCIAL_PLATFORMS:
+        raise ValueError("unknown social platform")
+    reference_url(value)
+    u = urlsplit(value)
+    host = u.hostname
+    allowed = SOCIAL_PLATFORMS[platform][1]
+    if host not in allowed and not (platform in {"tumblr", "substack"} and re.fullmatch(r"[a-z0-9-]+\."+platform+r"\.com", host)):
+        raise ValueError("social URL must match its named public platform")
+    # Canonical public-post paths only, without tracking, invite or secret parameters.
+    p = u.path.rstrip("/")
+    patterns = {
+        "facebook": r"/(?:[A-Za-z0-9._-]+/(?:posts|videos|reel)/[A-Za-z0-9_-]+|reel/[0-9]+|permalink\.php|story\.php)",
+        "instagram": r"/(?:p|reel|tv)/[A-Za-z0-9_-]+",
+        "linkedin": r"/(?:posts/[A-Za-z0-9_-]+|feed/update/urn:li:(?:activity|share|ugcPost):[0-9]+|pulse/[A-Za-z0-9_-]+)",
+        "youtube": r"/(?:watch|shorts/[A-Za-z0-9_-]{11}|live/[A-Za-z0-9_-]{11}|[A-Za-z0-9_-]{11})",
+        "tiktok": r"/@[A-Za-z0-9._-]+/video/[0-9]+",
+        "x": r"/[A-Za-z0-9_]+/status/[0-9]+",
+        "threads": r"/@[A-Za-z0-9._-]+/post/[A-Za-z0-9_-]+",
+        "reddit": r"/r/[A-Za-z0-9_]+/comments/[A-Za-z0-9]+(?:/[A-Za-z0-9_-]+)?",
+        "pinterest": r"/pin/[0-9]+",
+        "tumblr": r"/(?:[A-Za-z0-9_-]+/)?post/[0-9]+(?:/[A-Za-z0-9_-]+)?|/[A-Za-z0-9_-]+/[0-9]+(?:/[A-Za-z0-9_-]+)?",
+        "bluesky": r"/profile/[A-Za-z0-9.:-]+/post/[A-Za-z0-9]+",
+        "telegram": r"/(?:s/)?[A-Za-z0-9_]+/[0-9]+",
+        "substack": r"/p/[A-Za-z0-9_-]+",
+    }
+    if not re.fullmatch(patterns[platform], p):
+        raise ValueError("social URL must be a canonical public post permalink")
+    query = parse_qsl(u.query, keep_blank_values=True)
+    if platform == "youtube" and p == "/watch" and host != "youtu.be":
+        if len(query) != 1 or query[0][0] != "v" or not YOUTUBE_ID.fullmatch(query[0][1]):
+            raise ValueError("YouTube watch URL requires only its public video ID")
+        return platform, query[0][1]
+    if platform == "youtube":
+        if (host == "youtu.be" and not re.fullmatch(r"/[A-Za-z0-9_-]{11}", p)) or (host != "youtu.be" and not re.fullmatch(r"/(?:shorts|live)/[A-Za-z0-9_-]{11}", p)):
+            raise ValueError("invalid YouTube public video permalink")
+        if query:
+            raise ValueError("social URL must not contain tracking or secret parameters")
+        return platform, p.rsplit("/", 1)[-1]
+    if platform == "facebook" and p in {"/permalink.php", "/story.php"}:
+        if len(query) != 2 or {k for k, _ in query} != {"id", "story_fbid"} or not all(re.fullmatch(r"[A-Za-z0-9_-]+", v) for _, v in query):
+            raise ValueError("Facebook public permalink requires only id and story_fbid")
+        return platform, tuple(sorted(query))
+    if query:
+        raise ValueError("social URL must not contain tracking or secret parameters")
+    if platform in {"tumblr", "substack"}:
+        return platform, host.removeprefix("www."), p
+    return platform, p.removeprefix("/s/") if platform == "telegram" else p
+
+def validate_publications(it, now):
+    for field in ("published_at", "website_published_at"):
+        stamp = actual_time(it.get(field))
+        if stamp is not None and stamp > now:
+            raise ValueError(f"{field}: actual publication cannot be in the future")
+    rows = it.get("social_publications", [])
+    if not isinstance(rows, list) or len(rows) > 20:
+        raise ValueError("social_publications must be an array of at most 20 public permalinks")
+    seen = set()
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {"platform", "url", "published_at"}:
+            raise ValueError("social publication requires platform, url and published_at")
+        key = public_social_key(row["platform"], row["url"])
+        if key in seen:
+            raise ValueError("duplicate social publication URL")
+        seen.add(key)
+        stamp = actual_time(row["published_at"])
+        if stamp is not None and stamp > now:
+            raise ValueError("social publication cannot be in the future")
+
+def display_time(stamp):
+    return stamp.strftime("%d %b %Y, %H:%M UTC")
+
 def validate_post(p, category, serial, root):
     loc=f"{category} #{serial}"
-    expect(isinstance(p,dict) and ARTICLE_KEYS <= set(p) <= ARTICLE_KEYS | {"video"}, f"{loc}: invalid fields; use docs/post-template.json")
+    expect(isinstance(p,dict) and ARTICLE_KEYS <= set(p) <= ARTICLE_KEYS | {"video"} | PUBLICATION_KEYS, f"{loc}: invalid fields; use docs/post-template.json")
     video=p.get("video")
     if video is not None:
         expect(isinstance(video,dict) and set(video)=={"youtube_id","title","caption"}, f"{loc}: video requires youtube_id, title and caption only")
@@ -61,6 +170,7 @@ def validate_post(p, category, serial, root):
     expect(isinstance(p["slug"],str) and SLUG.fullmatch(p["slug"]) and len(p["slug"])<=100,f"{loc}: invalid slug")
     expect(p["status"] in ("draft","published"),f"{loc}: invalid status")
     date(p["date"])
+    validate_publications(p,dt.datetime.now(dt.timezone.utc))
     string(p["title"],loc+" title",5,120); string(p["summary"],loc+" summary",35,250)
     expect(isinstance(p["tags"],list) and len(p["tags"])<=8 and len(p["tags"])==len(set(p["tags"])),f"{loc}: invalid tags")
     for tag in p["tags"]: string(tag,loc+" tag",1,45)
@@ -134,7 +244,21 @@ def esc(v): return html.escape(str(v),quote=True)
 def url(p): return f"/insights/{p['category']}/{p['id']}-{p['slug']}/"
 def category_url(c):return f"/insights/{c}/"
 def img_url(p):return "/images/"+p["image"] if p["image"] else None
-def date_readable(p): return date(p["date"]).strftime("%d %b %Y")
+def stamp_readable(value):
+    return timestamp(value,"publication").astimezone(dt.timezone.utc).strftime("%d %b %Y, %H:%M UTC")
+def publication_date(p): return p.get("published_at") or p["date"]
+def date_readable(p):
+    return stamp_readable(p["published_at"]) if p.get("published_at") else date(p["date"]).strftime("%d %b %Y")
+def publication_history(p):
+    rows=[]
+    if p.get("website_published_at"):
+        value=p["website_published_at"]
+        rows.append(f'<li>Website publication · <time datetime="{esc(value)}">{stamp_readable(value)}</time></li>')
+    for item in p.get("social_publications",[]):
+        value=item["published_at"]
+        when=f'<time datetime="{esc(value)}">{stamp_readable(value)}</time>' if value else "Time not verified"
+        rows.append(f'<li><a href="{esc(item["url"])}" rel="noopener noreferrer">{esc(SOCIAL_PLATFORMS[item["platform"]][0])} ↗</a> · {when}</li>')
+    return '<section><h2>Publication history</h2><ul>'+"".join(rows)+"</ul></section>" if rows else ""
 def head(cfg,title,description,path,og_image=None,article_date=None):
     canonical=cfg["site_url"]+path
     image=cfg["site_url"]+(og_image or cfg["logo"])
@@ -163,7 +287,7 @@ def layout(cfg,title,desc,path,body,og_image=None,article_date=None,archive=Fals
 def card(p,categories):
     image=f'<img src="{esc(img_url(p))}" alt="{esc(p["image_alt"])}" loading="lazy" decoding="async">' if p["image"] else ""
     return f"""<article class="post-card{' no-image' if not p['image'] else ''}" data-post-id="{esc(p['id'])}">
-{image}<div class="card-copy"><div class="post-meta"><span>{esc(categories[p['category']])}</span><span><time datetime="{esc(p['date'])}">{esc(date_readable(p))}</time></span></div><h3><a href="{esc(url(p))}">{esc(p['title'])}</a></h3><p>{esc(p['summary'])}</p><a class="read" href="{esc(url(p))}">Read article →</a></div></article>"""
+{image}<div class="card-copy"><div class="post-meta"><span>{esc(categories[p['category']])}</span><span><time datetime="{esc(publication_date(p))}">{esc(date_readable(p))}</time></span></div><h3><a href="{esc(url(p))}">{esc(p['title'])}</a></h3><p>{esc(p['summary'])}</p><a class="read" href="{esc(url(p))}">Read article →</a></div></article>"""
 def chips(categories,current=None):
     def item(link,label,selected):
         return f'<li><a href="{link}"'+(' aria-current="page"' if selected else '')+f'>{esc(label)}</a></li>'
@@ -206,10 +330,10 @@ def article(cfg,p,categories):
     figure=f'<figure><img src="{esc(img_url(p))}" alt="{esc(p["image_alt"])}" decoding="async"><figcaption>{esc(p["image_credit"])}</figcaption></figure>' if p["image"] else ""
     sections="".join("<section><h2>"+esc(s["heading"])+"</h2>"+"".join(render_block(b) for b in s["blocks"])+"</section>" for s in p["sections"])
     sources='<section><h2>Further reading &amp; references</h2><ul>'+"".join(f'<li><a href="{esc(s["url"])}" rel="noopener noreferrer">{esc(s["label"])} ↗</a></li>' for s in p["sources"])+"</ul></section>" if p["sources"] else ""
-    body=f"""<article class="article"><a class="back" href="{category_url(p['category'])}">← {esc(categories[p['category']])}</a><div class="post-meta"><span>{esc(categories[p['category']])}</span><span><time datetime="{esc(p['date'])}">{date_fmt}</time></span></div><h1>{esc(p['title'])}</h1><p class="deck">{esc(p['summary'])}</p>{figure}<div class="article-body">{sections}{render_video(p.get("video"))}{sources}</div><aside class="article-cta"><h3>Need a solution for your business?</h3><p>Talk to Solvinux about your own requirements.</p><a class="button" href="/contact/">Contact us ↗</a></aside></article>"""
-    return layout(cfg,p["title"],p["summary"],url(p),body,img_url(p),p["date"],video=bool(p.get("video")))
+    body=f"""<article class="article"><a class="back" href="{category_url(p['category'])}">← {esc(categories[p['category']])}</a><div class="post-meta"><span>{esc(categories[p['category']])}</span><span><time datetime="{esc(publication_date(p))}">{date_fmt}</time></span></div><h1>{esc(p['title'])}</h1><p class="deck">{esc(p['summary'])}</p>{figure}<div class="article-body">{sections}{render_video(p.get("video"))}{sources}{publication_history(p)}</div><aside class="article-cta"><h3>Need a solution for your business?</h3><p>Talk to Solvinux about your own requirements.</p><a class="button" href="/contact/">Contact us ↗</a></aside></article>"""
+    return layout(cfg,p["title"],p["summary"],url(p),body,img_url(p),publication_date(p),video=bool(p.get("video")))
 def preview(p,names):
-    return {"id":p["id"],"serial":p["serial"],"category":names[p["category"]],"title":p["title"],"summary":p["summary"],"date":date_readable(p),"image":img_url(p),"alt":p["image_alt"],"url":url(p)}
+    return {"id":p["id"],"serial":p["serial"],"category":names[p["category"]],"title":p["title"],"summary":p["summary"],"date":date_readable(p),"datetime":publication_date(p),"image":img_url(p),"alt":p["image_alt"],"url":url(p)}
 def static_archive(cfg,categories,all_posts,names,out,category=None):
     subset=[p for p in all_posts if not category or p["category"]==category]
     if category: subset.sort(key=lambda p:p["serial"],reverse=True)
@@ -232,13 +356,14 @@ def static_archive(cfg,categories,all_posts,names,out,category=None):
         body=f'<section class="page-hero"><div class="wrap"><p class="eyebrow">Solvinux knowledge journal</p><h1>{esc(title)}</h1><p>{esc(desc)}</p></div></section><section class="section"><div class="wrap">{chips(categories,category)}{cards}{progressive}{pnl}</div></section>'
         write(out/path.lstrip("/")/"index.html",layout(cfg,title+(f" · Page {page}" if page>1 else ""),desc,path,body,archive=bool(progressive)))
 def publish_date(p):
-    return format_datetime(dt.datetime.combine(date(p["date"]),dt.time.min,tzinfo=dt.timezone.utc),usegmt=True)
+    return format_datetime(timestamp(p["published_at"],"RSS").astimezone(dt.timezone.utc),usegmt=True) if p.get("published_at") else None
 def feeds(cfg,posts,out,urls):
     rss=ET.Element("rss",version="2.0"); ch=ET.SubElement(rss,"channel")
     for k,v in (("title","Solvinux Insights"),("link",cfg["site_url"]+"/insights/"),("description","Practical technology and design insights from Solvinux Solutions, Inc."),("language","en")):ET.SubElement(ch,k).text=v
     for p in posts[:50]:
         item=ET.SubElement(ch,"item")
-        for k,v in (("title",p["title"]),("link",cfg["site_url"]+url(p)),("guid",cfg["site_url"]+url(p)),("description",p["summary"]),("pubDate",publish_date(p)),("category",p["category"])):ET.SubElement(item,k).text=v
+        for k,v in (("title",p["title"]),("link",cfg["site_url"]+url(p)),("guid",cfg["site_url"]+url(p)),("description",p["summary"]),("category",p["category"])):ET.SubElement(item,k).text=v
+        if p.get("published_at"): ET.SubElement(item,"pubDate").text=publish_date(p)
         if p["image"]:
             ext=Path(p["image"]).suffix.lower()
             mime={".jpg":"image/jpeg",".jpeg":"image/jpeg",".png":"image/png",".webp":"image/webp",".avif":"image/avif",".gif":"image/gif"}[ext]

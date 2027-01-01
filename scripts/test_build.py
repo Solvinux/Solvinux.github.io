@@ -123,6 +123,43 @@ assert.equal(creates,0);assert.equal(button.hidden,false);clicks();assert.equal(
 assert.equal(player.src,"https://www.youtube-nocookie.com/embed/aB3_-9cDeF0?autoplay=1&playsinline=1");assert.match(player.allow,/autoplay/);assert.equal(player.title,"Synthetic video title");assert.equal(player.focused,true);
 """
         subprocess.run(["node","-e",fixture,js],check=True)
+    def test_verified_publication_metadata(self):
+        a,b,c=self.post(1),self.post(2),self.post(3,"draft")
+        a.update(published_at="2026-12-30T15:42:17+04:00",website_published_at="2026-12-31T10:15:00Z",
+            social_publications=[{"platform":"linkedin","url":"https://www.linkedin.com/posts/example-fixture","published_at":"2026-12-30T15:43:00+04:00"},
+            {"platform":"x","url":"https://x.com/example/status/123","published_at":None}])
+        c.update(published_at=None)
+        self.vol(1,[a,b,c])
+        out=Path(self.tmp.name)/"dist";build(self.root,out)
+        detail=next((out/"insights"/self.cat).glob("*article-test-1/index.html")).read_text()
+        legacy=next((out/"insights"/self.cat).glob("*article-test-2/index.html")).read_text()
+        self.assertIn("30 Dec 2026, 11:42 UTC",detail)
+        self.assertIn('datetime="2026-12-30T15:42:17+04:00"',detail)
+        self.assertIn("31 Dec 2026, 10:15 UTC",detail)
+        self.assertIn("30 Dec 2026, 11:43 UTC",detail)
+        self.assertIn("Time not verified",detail); self.assertIn("https://www.linkedin.com/posts/example-fixture",detail)
+        self.assertIn('"datePublished": "2026-12-30T15:42:17+04:00"',detail)
+        self.assertIn('datetime="2026-12-30"',legacy); self.assertNotIn("Publication history",legacy)
+        self.assertNotIn("00:00 UTC",legacy)
+        self.assertIn("30 Dec 2026, 11:42 UTC",(out/"insights/index.html").read_text())
+        self.assertEqual(load(out/"archive/posts"/f'{a["id"]}.json')["date"],"30 Dec 2026, 11:42 UTC")
+        rss=(out/"feed.xml").read_text();self.assertIn("Wed, 30 Dec 2026 11:42:17 GMT",rss)
+        self.assertEqual(rss.count("<pubDate>"),1);self.assertNotIn(c["id"],rss)
+
+    def test_publication_metadata_rejects_bad_inputs(self):
+        for field in ("published_at","website_published_at"):
+            for bad in ("2026-12-30","2026-12-30T12:00:00","2026-12-30T12:00Z","2026-12-30T12:00:00.123Z","2026-02-30T12:00:00Z","2026-12-30T12:00:00+04:99","2026-12-30T12:00:00-00:00","2026-12-30T12:00:00+14:01","2026-12-30T12:00:00+15:00","2999-01-01T12:00:00Z",123):
+                p=self.post(1);p[field]=bad
+                with self.subTest(field=field,bad=bad),self.assertRaises(ValueError): validate_post(p,self.cat,1,self.root)
+        for bad in ("http://x.com/test/status/1","https://x.com.evil.example/test/status/1","https://user@x.com/test/status/1","https://x.com:8080/test/status/1","https://x.com/","https://x.com/test","https://x.com/test/status/1?token=secret","https://x.com/messages/123"):
+            p=self.post(1);p["social_publications"]=[{"platform":"x","url":bad,"published_at":None}]
+            with self.subTest(bad=bad),self.assertRaises(ValueError): validate_post(p,self.cat,1,self.root)
+        item={"platform":"x","url":"https://x.com/test/status/1","published_at":None}
+        for entries in ([item,item], [item,{**item,"url":"https://twitter.com/test/status/1/"}], [{**item,"platform":"facebook"}],[{**item,"published_at":"2999-01-01T12:00:00Z"}]):
+            p=self.post(1);p["social_publications"]=entries
+            with self.assertRaises(ValueError): validate_post(p,self.cat,1,self.root)
+        p=self.post(1,"draft"); p["published_at"]="2999-01-01T12:00:00Z"
+        with self.assertRaises(ValueError): validate_post(p,self.cat,1,self.root)
     def test_output_never_overwrites(self):
         out=Path(self.tmp.name)/"existing";out.mkdir();(out/"keep").write_text("unchanged")
         with self.assertRaisesRegex(ValueError,"already exists"):build(self.root,out)
