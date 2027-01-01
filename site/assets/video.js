@@ -6,10 +6,10 @@ document.querySelectorAll(".article-video .video-frame[data-youtube-id]").forEac
   button.hidden = false;
   button.addEventListener("click", () => {
     const player = document.createElement("iframe");
-    player.src = "https://www.youtube-nocookie.com/embed/" + id;
+    player.src = "https://www.youtube-nocookie.com/embed/" + id + "?autoplay=1&playsinline=1";
     player.title = frame.dataset.videoTitle || "Related YouTube video";
     player.referrerPolicy = "strict-origin-when-cross-origin";
-    player.allow = "encrypted-media; picture-in-picture; fullscreen";
+    player.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
     player.allowFullscreen = true;
     frame.classList.add("video-active");
     frame.replaceChildren(player);

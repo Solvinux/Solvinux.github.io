@@ -200,7 +200,7 @@ def render_block(b):
 def render_video(video):
     if not video: return ""
     ident=esc(video["youtube_id"]);title=esc(video["title"]);caption=esc(video["caption"])
-    return f"""<section class="article-video" aria-labelledby="related-video-title"><h2 id="related-video-title">Related video</h2><div class="video-frame" data-youtube-id="{ident}" data-video-title="{title}"><button type="button" class="button video-load" hidden>Load YouTube video</button><p class="video-privacy">The YouTube player loads only when you choose to load it.</p></div><p><strong>{title}</strong> — {caption}</p><p><a href="https://www.youtube.com/watch?v={ident}" rel="noopener noreferrer">Watch on YouTube ↗</a></p></section>"""
+    return f"""<section class="article-video" aria-labelledby="related-video-title"><h2 id="related-video-title">Related video</h2><div class="video-frame" data-youtube-id="{ident}" data-video-title="{title}"><button type="button" class="button video-load" hidden>Play video on YouTube</button><p class="video-privacy">The YouTube player loads only when you choose to play it.</p></div><p><strong>{title}</strong> — {caption}</p><p><a href="https://www.youtube.com/watch?v={ident}" rel="noopener noreferrer">Watch on YouTube ↗</a></p></section>"""
 def article(cfg,p,categories):
     date_fmt=date_readable(p)
     figure=f'<figure><img src="{esc(img_url(p))}" alt="{esc(p["image_alt"])}" decoding="async"><figcaption>{esc(p["image_credit"])}</figcaption></figure>' if p["image"] else ""
