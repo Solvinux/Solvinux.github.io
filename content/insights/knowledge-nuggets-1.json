@@ -3,5 +3,32 @@
   "version": 1,
   "category": "knowledge-nuggets",
   "volume": 1,
-  "posts": []
+  "posts": [
+    {
+      "serial": 1,
+      "id": "knowledge-nuggets-000001",
+      "slug": "digital-readiness-four-checks",
+      "status": "draft",
+      "date": "2027-01-02",
+      "title": "Ready for 2027? Four digital checks before you buy another tool",
+      "summary": "A practical readiness check across website, security, automation and data, so a business fixes its weakest link before adding more software.",
+      "image": null,
+      "image_alt": "",
+      "image_credit": "",
+      "video": null,
+      "sections": [
+        {"heading":"Most businesses do not need more tools first","blocks":[{"type":"paragraph","text":"Most businesses do not need another dashboard, plugin or AI subscription first. They need the basics working together. If customers cannot contact you from a phone, staff reuse weak passwords, routine work is copied by hand, and reports come from three conflicting spreadsheets, a new tool will usually make the confusion faster, not smaller."},{"type":"paragraph","text":"Digital readiness is a simple order of work: make the public front door trustworthy, protect the accounts behind it, automate one repeated task with human approval, then make decisions from one trusted source of data."}]},
+        {"heading":"1. Website: can a customer act in seconds?","blocks":[{"type":"paragraph","text":"Open your home, service and contact pages on mobile data, not office Wi-Fi. The offer should be clear, the page should load without a long blank screen, and the call, message or booking button should work with one thumb. Check that opening hours, location, services and contact details still match reality."},{"type":"steps","items":["Test the pages that earn enquiries on a real phone.","Compress oversized images and remove scripts or plugins nobody uses.","Make one primary contact action obvious on every service page.","Submit your own contact form and confirm the message reaches the right inbox."]}]},
+        {"heading":"2. Security: one weak password can open everything","blocks":[{"type":"paragraph","text":"Email is often the master key because password-reset links for banking, cloud files, social accounts and admin panels arrive there. Use a unique password for every important account, turn on multi-factor authentication, keep software updated, and store recovery codes offline."},{"type":"paragraph","text":"Never approve a sign-in prompt you did not start. When a message creates urgency about payment or account closure, pause, check the sender, and open the official website or app yourself instead of using the link in the message."}]},
+        {"heading":"3. Automation: remove busywork, keep judgement","blocks":[{"type":"paragraph","text":"Choose one task that repeats every week: copying leads into a sheet, sending a reminder, preparing a status report, or moving an approved invoice to the next person. Map the trigger, the data it needs, who approves it, and what happens when it fails."},{"type":"paragraph","text":"Good automation removes copying and chasing. It should not silently approve payments, publish public content, or send sensitive customer messages without a person checking the result."}]},
+        {"heading":"4. Data: one trusted place for the answer","blocks":[{"type":"paragraph","text":"Pick the numbers you review every week, such as enquiries, sales, overdue invoices, stock, or completed jobs. Decide which system owns each number, who updates it, and when. A short report from one trusted source is more useful than a beautiful dashboard built on conflicting copies."},{"type":"steps","items":["List the five numbers that change a weekly decision.","Name one owner and one source system for each number.","Remove duplicate entry where the same fact is typed twice.","Test one backup restore, because a backup is only useful if recovery works."]}]},
+        {"heading":"Fix the weakest link first","blocks":[{"type":"paragraph","text":"Score each area honestly: working, partly working, or risky. Start with the risky area that can lose a customer, lock an account, waste staff time, or hide cash. Fix that one properly before buying the next platform."},{"type":"paragraph","text":"Which of the four is weakest in your business right now: website, security, automation, or data?"}]}
+      ],
+      "sources": [
+        {"label":"CISA — Secure Our World guidance","url":"https://www.cisa.gov/secure-our-world"},
+        {"label":"web.dev — Web Vitals","url":"https://web.dev/articles/vitals"}
+      ],
+      "tags": ["digital-readiness","business-technology","website","security","automation","data"]
+    }
+  ]
 }
