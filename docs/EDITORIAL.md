@@ -48,12 +48,12 @@ The ID above is deliberately a placeholder; replace it with the actual approved 
 
 Keep the original `date` (YYYY-MM-DD) and stable ID, slug and serial. Optional publication metadata is backward-compatible. Leave unknown times null or omit the field. Never use a scheduled time, PR time, midnight, or guessed timezone as an actual publication timestamp.
 
-- `published_at`: independently verified actual original publication time, ISO 8601 with explicit offset or Z; e.g. a historical source's exact timestamp. It supplies the primary date/time on previews, article details, SEO and RSS.
+- `published_at`: independently verified actual original publication time, whole-second ISO 8601 (YYYY-MM-DDTHH:mm:ssZ or explicit offset); if the second is unknown, use null rather than invent one. Verified source fractions may be normalized down to whole seconds, retaining source precision in private evidence. It supplies the primary date/time on previews, article details, SEO and RSS.
 - `website_published_at`: verified actual website release, not when the PR was opened or merged.
-- `social_publications`: array of objects with exactly `platform`, `url`, and `published_at` (null if not yet verified). Use actual public post permalinks on Facebook, Instagram, LinkedIn, X, YouTube, TikTok, Threads, Pinterest, Reddit, Telegram, Tumblr, Bluesky or Substack. No private/authentication links, duplicates or invented records.
+- `social_publications`: array of objects with exactly `platform`, `url`, and `published_at` (null if not yet verified). Use lowercase platform identifiers: facebook, instagram, linkedin, x, youtube, tiktok, threads, pinterest, reddit, telegram, tumblr, bluesky, substack. Up to 20 canonical public post permalinks; distinct posts on one platform are allowed but duplicate URL aliases are not. No private/authentication links, duplicates or invented records.
 - Example structure (fields deliberately empty): `"published_at": null, "website_published_at": null, "social_publications": []`.
-- Actual times display as date, hour and minute in UTC; original machine-readable ISO values retain their precision and offset. Unknown primary times render only the original calendar date; no RSS pubDate is invented. A social permalink with unknown time may be recorded after verification; detail shows "Time unverified".
-- The validator rejects malformed or future actual timestamps in published articles, unsafe links and duplicate URLs. It cannot independently attest external data; verify each source, publication event and public link before review. Drafts remain excluded from public output.
+- Actual times display as date, hour and minute in UTC; original machine-readable ISO values retain their precision and offset. Unknown primary times render only the original calendar date; no RSS pubDate is invented. A social permalink with unknown time may be recorded after verification; detail shows "Time not verified".
+- The validator rejects malformed or future actual timestamps, even in drafts, unsafe links and duplicate URLs; no profile-only or tracking links. It cannot independently attest external data; verify each source, publication event and public link before review. Drafts remain excluded from public output.
 
 ## Updating existing posts
 
