@@ -42,7 +42,7 @@ Leave `video` absent or null for text-only articles. For a relevant, approved pu
 }
 ```
 
-The ID above is deliberately a placeholder; replace it with the actual approved video ID. Verify the public video plays, the publisher permits embedding, content is relevant, and access and rights are appropriate before editorial approval. The full article renders a click-to-load privacy-enhanced YouTube player; no third-party player request or autoplay occurs before interaction. A direct YouTube link remains accessible if scripts or embedding are unavailable. Article cards and RSS remain unchanged. Do not upload video files or use remote thumbnails. No video should be added to any existing article without a separately-approved editorial update.
+The ID above is deliberately a placeholder; replace it with the actual approved video ID. Verify the public video plays, the publisher permits embedding, content is relevant, and access and rights are appropriate before editorial approval. The full article renders a click-to-load privacy-enhanced YouTube player; no third-party player request or autoplay occurs before interaction. The first tap loads the player and requests playback immediately; browser or YouTube restrictions can still require a second interaction. A direct YouTube link remains accessible if scripts or embedding are unavailable. Article cards and RSS remain unchanged. Do not upload video files or use remote thumbnails. No video should be added to any existing article without a separately-approved editorial update.
 
 ## Updating existing posts
 
